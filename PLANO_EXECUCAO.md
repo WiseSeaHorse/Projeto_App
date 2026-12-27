@@ -75,16 +75,16 @@ A estrutura é uma orientação, não uma obrigação de criar pastas vazias. Cr
 - Aplicação abre em computador e celular.
 - Variáveis não são expostas indevidamente e o deploy HTTPS funciona.
 
-## Fase 1 — Banco, login e cadastros
+## Fase 1 — Banco e cadastros públicos
 
 ### Passos
-1. Criar a migração `0001_base.sql` com `profiles`, `customers`, `product_categories`, `products` e `product_price_history`.
+1. Criar a migração `0001_base.sql` com `customers`, `product_categories`, `products` e `product_price_history`.
 2. Criar constraints, índices necessários, triggers de `updated_at` e políticas RLS.
 3. Aplicar a migração no ambiente de desenvolvimento e conferir as tabelas.
-4. Configurar Supabase Auth e telas de login/logout.
+4. Configurar tela simples com nome e senha padrão `Teste123`; não usar Supabase Auth.
 5. Criar lista, busca simples, cadastro e edição de mercados.
-   - Obrigatórios: nome e telefone.
-   - Endereço manual opcional.
+   - Obrigatório: nome.
+   - Telefone, endereço e observações não fazem parte da tela inicial.
    - Ativar/inativar mercado.
 6. Criar lista, cadastro e edição de categorias e produtos.
    - Nome, unidade e preço.
@@ -93,13 +93,19 @@ A estrutura é uma orientação, não uma obrigação de criar pastas vazias. Cr
 7. Ao alterar preço, registrar o valor anterior, novo valor, data/hora e usuário.
 8. Criar estados de carregamento, vazio e erro.
 
+### Estado da implementação
+- Código público, mercados, categorias e produtos criado.
+- Migração `0001_base.sql` criada com RLS e histórico de preço.
+- Pendente aplicar e validar a migração em um ambiente Supabase autorizado.
+- Pendente confirmar dados reais e políticas públicas RLS por testes no ambiente.
+
 ### Critérios de conclusão
-- Usuário não autenticado não acessa páginas internas.
-- RLS impede acesso anônimo às tabelas.
-- Mercados e produtos podem ser criados, editados e consultados.
-- Produto inativo não aparece como opção para novo pedido.
-- Mudanças de preço geram histórico.
-- Interface utilizável em tela pequena.
+- [ ] O app exige nome e senha padrão `Teste123` antes de abrir as páginas internas.
+- [ ] RLS permite acesso público explícito somente às tabelas operacionais desta fase.
+- [ ] Mercados e produtos podem ser criados, editados e consultados.
+- [ ] Produto inativo não aparece como opção para novo pedido.
+- [ ] Mudanças de preço geram histórico.
+- [ ] Interface utilizável em tela pequena.
 
 ## Fase 2 — Pedidos
 

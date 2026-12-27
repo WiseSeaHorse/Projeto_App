@@ -41,7 +41,7 @@ No início haverá um usuário principal (entregador/dono), mas a estrutura deve
 | Estilos | CSS simples ou Tailwind CSS, escolhendo apenas uma abordagem |
 | Componentes | Componentes próprios reutilizáveis; não adicionar biblioteca visual grande sem necessidade |
 | Banco e backend | Supabase PostgreSQL |
-| Autenticação | Supabase Auth |
+| Acesso | Público, com entrada simples por nome e senha padrão |
 | Arquivos/fotos | Supabase Storage, somente quando a fase de ocorrências estiver pronta |
 | Hospedagem | Cloudflare Pages ou outra opção gratuita validada |
 | Navegação externa | Link para Google Maps usando o endereço cadastrado |
@@ -93,7 +93,7 @@ Regras:
 - Quantidades: `integer` para unidades inteiras; `numeric(12,3)` somente para produtos fracionáveis.
 - Datas de eventos: `timestamptz`; exibir no fuso `America/Sao_Paulo`.
 - Ativar RLS em todas as tabelas acessíveis pelo cliente.
-- No início, permitir acesso somente a usuários autenticados. Preparar políticas para múltiplos usuários sem abrir acesso público.
+- Manter acesso público aos dados operacionais desta versão, com uma tela simples de entrada por nome e senha padrão.
 - Criar migrações SQL numeradas em `supabase/migrations/`. Nunca editar uma migração já aplicada; criar outra.
 - Criar trigger para atualizar `updated_at` nas tabelas apropriadas.
 - Validar dados também no banco com constraints, não apenas no frontend.
@@ -104,7 +104,7 @@ Regras:
 
 Implementar somente quando a fase correspondente exigir:
 
-- `profiles`: perfil associado ao usuário do Supabase Auth.
+
 - `customers`: mercados e pequenos comércios.
 - `product_categories`: categorias.
 - `products`: catálogo e preço atual.
@@ -129,11 +129,11 @@ Não criar nesta versão tabelas de veículos, GPS, pontos de localização, com
 ## 6. Regras de negócio
 
 ### Mercados
-- Campos obrigatórios: nome e telefone.
-- Endereço é manual e pode ser opcional; permitir editar quando necessário.
+- Campo obrigatório: nome.
+- Não exigir telefone, endereço ou observações no cadastro inicial.
 - Não solicitar GPS nem tentar descobrir endereço automaticamente.
-- Permitir observações e ativar/inativar mercado.
-- Página do mercado: dados de contato, endereço, pedidos anteriores, entregas, trocas/devoluções e observações.
+- Permitir ativar/inativar mercado.
+- Página do mercado: nome, pedidos anteriores, entregas, trocas/devoluções e estado ativo/inativo.
 - Oferecer link para abrir o endereço no Google Maps quando houver endereço cadastrado.
 
 ### Produtos
@@ -188,8 +188,8 @@ Não criar nesta versão tabelas de veículos, GPS, pontos de localização, com
 
 ## 7. Segurança, privacidade e backup
 
-- Login pelo Supabase Auth.
-- RLS em todas as tabelas acessíveis pelo frontend.
+- Entrada com nome e senha padrão `Teste123`; não usar Supabase Auth nesta versão.
+- RLS habilitado em todas as tabelas acessíveis pelo frontend, com políticas públicas explícitas.
 - Nunca incluir `service_role` ou segredos no frontend.
 - HTTPS em produção.
 - Validar entradas no frontend e no banco.
@@ -201,7 +201,7 @@ Não criar nesta versão tabelas de veículos, GPS, pontos de localização, com
 ## 8. Roadmap
 
 - [ ] **Fase 0 — Fundação:** estrutura React/Vite, TypeScript, lint/testes, Supabase, variáveis de ambiente e deploy inicial.
-- [ ] **Fase 1 — Cadastros:** autenticação, mercados, produtos, categorias e histórico de preços.
+- [ ] **Fase 1 — Cadastros:** acesso público, mercados, produtos, categorias e histórico de preços.
 - [ ] **Fase 2 — Pedidos:** criação/edição, itens, preços congelados, status, histórico e repetição.
 - [ ] **Fase 3 — Rotas semanais:** configuração por dia, ordenação, execução, visitas adicionais e navegação externa.
 - [ ] **Fase 4 — Entregas:** registro simples, entrega parcial/não realizada, faltantes e atualização de status.
