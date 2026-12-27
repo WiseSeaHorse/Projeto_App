@@ -22,7 +22,14 @@ export default function MarketsPage() {
     try {
       setCustomers(await listCustomers(nextSearch));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Não foi possível carregar os mercados.');
+      const code = typeof reason === 'object' && reason !== null && 'code' in reason
+        ? String(reason.code)
+        : '';
+      setError(code === 'PGRST205'
+        ? 'A tabela de mercados ainda não foi criada no Supabase. Aplique a migração 0001_base.sql.'
+        : reason instanceof Error
+          ? reason.message
+          : 'Não foi possível carregar os mercados.');
     } finally {
       setLoading(false);
     }
@@ -37,7 +44,14 @@ export default function MarketsPage() {
       })
       .catch((reason: unknown) => {
         if (active) {
-          setError(reason instanceof Error ? reason.message : 'Não foi possível carregar os mercados.');
+          const code = typeof reason === 'object' && reason !== null && 'code' in reason
+            ? String(reason.code)
+            : '';
+          setError(code === 'PGRST205'
+            ? 'A tabela de mercados ainda não foi criada no Supabase. Aplique a migração 0001_base.sql.'
+            : reason instanceof Error
+              ? reason.message
+              : 'Não foi possível carregar os mercados.');
         }
       })
       .finally(() => {
@@ -71,7 +85,14 @@ export default function MarketsPage() {
       reset();
       await load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Não foi possível salvar o mercado.');
+      const code = typeof reason === 'object' && reason !== null && 'code' in reason
+        ? String(reason.code)
+        : '';
+      setError(code === 'PGRST205'
+        ? 'A tabela de mercados ainda não foi criada no Supabase. Aplique a migração 0001_base.sql.'
+        : reason instanceof Error
+          ? reason.message
+          : 'Não foi possível salvar o mercado.');
     } finally {
       setSaving(false);
     }
