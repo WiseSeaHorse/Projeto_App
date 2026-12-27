@@ -18,13 +18,13 @@ entregas/
 │  ├─ migrations/       (0001_base.sql, 0002_pedidos.sql, ...)
 │  └─ backup/           (scripts de backup)
 ├─ src/
-│  ├─ db/               (SQLite local, migrações locais)
+│  ├─ db/               (IndexedDB local e migrações)
 │  ├─ sync/             (fila de sincronização)
-│  ├─ gps/              (tarefa em segundo plano, distância)
+│  ├─ location/         (leitura única da localização)
 │  ├─ services/         (supabase, mercados, pedidos, rotas...)
 │  ├─ screens/
 │  ├─ components/
-│  └─ utils/            (haversine, combustivel, datas)
+│  └─ utils/            (datas)
 └─ __tests__/
 ```
 
@@ -33,21 +33,20 @@ entregas/
 ## Fase 0 — Ambiente
 
 Passos
-1. Instalar Node.js (LTS), VS Code, Git e Android Studio (com Android SDK).
+1. Instalar Node.js (LTS), VS Code, Git.
 2. Criar contas gratuitas: GitHub, Supabase, Expo.
 3. Supabase: novo projeto, região **South America (São Paulo)**. Guardar a *Project URL* e a chave *anon*.
 4. Criar o app:
    ```bash
    npx create-expo-app@latest entregas --template blank-typescript
    cd entregas
-   npx expo install expo-sqlite expo-location expo-task-manager expo-secure-store expo-crypto
+   npx expo install expo-location expo-crypto
    npm install @supabase/supabase-js
    npm install -D jest ts-jest @types/jest
    ```
 5. Criar `.env` e `.env.example` com `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Colocar `.env` no `.gitignore`.
 6. `git init`, primeiro commit, repositório privado no GitHub.
-7. Celular Android: ativar opções de desenvolvedor e depuração USB.
-8. Testar o app base no celular (Expo Go só serve para esta verificação inicial).
+7. Testar no navegador do celular (o endereço publicado precisa ser HTTPS para pedir localização).
 
 Pronto quando: o app abre no celular e a conexão com o Supabase responde (consulta simples sem erro).
 
@@ -57,9 +56,9 @@ Passos
 1. `db`: migração `0001_base.sql` com customers, products, product_categories, vehicles e histórico de preço. RLS ativo em tudo.
 2. Aplicar no SQL Editor do Supabase e conferir as tabelas.
 3. Criar o usuário no Supabase Auth (Authentication > Users).
-4. `mobile`: tela de login, sessão em `expo-secure-store`, logout.
-5. SQLite local com as mesmas tabelas de cadastro (cache).
-6. Telas: lista e cadastro de mercados (nome + telefone), produtos (com histórico de preço), veículo.
+4. `mobile`: tela de login, sessão no navegador, logout.
+5. IndexedDB local com as mesmas tabelas de cadastro (cache).
+6. Telas: lista e cadastro de mercados (nome + telefone), produtos (com histórico de preço).
 7. Script de backup `supabase/backup/backup.md` ou `.sh` com `pg_dump` e instruções de restauração.
 
 Pronto quando
@@ -95,38 +94,25 @@ Passos
 
 Pronto quando: a rota de segunda tem seus mercados em ordem, o botão abre o Google Maps e um mercado extra pode ser incluído.
 
-## Fase 4 — Offline, GPS e entrega (agentes: gps-sync, mobile, reviewer)
+## Fase 4 — PWA, offline, localização e entrega (agentes: gps-sync, mobile, reviewer)
 
-Esta é a fase mais difícil. Divida em três entregas.
+4A — App instalável e sincronização
+1. Manifest, ícones e service worker; publicar na Cloudflare Pages.
+2. Fila `sync_queue` no IndexedDB; todo evento com UUID gerado no celular.
+3. Envio em lotes com upsert por UUID; novas tentativas; ordem preservada.
+4. Indicador de pendentes e última sincronização na tela.
 
-4A — Sincronização
-1. Tabela local `sync_queue`; todo evento com UUID gerado no celular.
-2. Envio em lotes com upsert por UUID; tentativas com recuo; ordem preservada.
-3. Indicador de pendentes e última sincronização na tela.
-4. Teste: criar registros em modo avião, religar a internet, conferir que não há duplicados.
-
-4B — GPS
-1. Tarefa em segundo plano com `expo-task-manager` + `expo-location`, serviço em primeiro plano com notificação.
-2. Gerar o development build:
-   ```bash
-   npx expo prebuild
-   npx expo run:android
-   ```
-3. Permissões de localização (primeiro plano e "o tempo todo") com explicação ao usuário.
-4. Botões iniciar, pausar, retomar e encerrar rota; gravar pontos em `route_gps_points` ligados à `route_execution`.
-5. Distância por Haversine descartando precisão pior que 50 m; testes unitários.
-6. Orientar desativar a otimização de bateria do app (Xiaomi, Samsung).
-
-4C — Mercado e entrega
-1. Ao abrir o pedido no mercado: registrar chegada e GPS; salvar localização do mercado (com precisão e histórico).
-2. Alerta se a nova localização ficar a mais de 150 m da validada; nunca substituir sozinho.
+4B — Localização e entrega
+1. Ao abrir pedido de mercado sem localização: perguntar se está no local e salvar só com confirmação.
+2. Botão "corrigir localização" na página do mercado, com histórico.
 3. Tela de entrega: pedido x entregue x faltante, parcial, não realizada, motivo.
-4. Concluir entrega: data, hora e localização; atualizar status do pedido.
+4. Concluir entrega: data, hora e localização (se disponível); atualizar status do pedido.
 
 Pronto quando
-- Uma rota real de teste (de carro ou a pé, com a tela bloqueada, em modo avião por um trecho) gera trajeto contínuo e distância coerente.
-- Nenhum registro duplicado após sincronizar.
-- Mercado visitado ganhou localização e aparece no mapa.
+- O app é adicionado à tela inicial do celular e abre em modo avião.
+- Registros criados offline sincronizam sem duplicar.
+- Mercado visitado ganhou localização e aparece no mapa (o mapa precisa de internet).
+- Negar a permissão de localização não impede o pedido nem a entrega.
 
 ## Fase 5 — Trocas, devoluções e ocorrências (agentes: db, mobile)
 
@@ -138,22 +124,19 @@ Passos
 
 Pronto quando: registrar troca com foto offline, sincronizar e ver no histórico do mercado.
 
-## Fase 6 — Combustível, custos e relatórios (agentes: relatorios, db, mobile)
+## Fase 6 — Relatórios (agentes: relatorios, db, mobile)
 
 Passos
-1. `db`: fuel_prices, fuel_logs, vehicle_consumption_history.
-2. Cadastro de preço do litro e de abastecimentos reais.
-3. Cálculo estimado por rota (`utils/combustivel.ts`) com teste: 120 km, 10 km/L, R$ 6,50 → 12 L, R$ 78,00.
-4. Relatórios com filtros; exportação Excel e PDF.
-5. Comparar estimativa com abastecimento e hodômetro.
+1. Relatórios de pedidos, entregas, trocas e devoluções, com filtros.
+2. Exportação Excel (SheetJS) e PDF (impressão do navegador).
 
-Pronto quando: cada rota encerrada mostra distância, litros e custo **marcados como estimativa**, e os relatórios exportam sem erro.
+Pronto quando: os relatórios filtram e exportam sem erro.
 
 ## Fase 7 — Painel web e inteligência de rotas (adiada)
 
 Só começar depois das fases 1 a 6 estáveis e com dados reais acumulados.
 1. Painel Next.js na Cloudflare Pages lendo o mesmo Supabase (login + RLS).
-2. Dashboard, mapa com percursos e relatórios.
+2. Dashboard, mapa de mercados e relatórios.
 3. Inteligência de rotas por SQL/estatística, com motivo objetivo em cada classificação e sugestões que dependem de aprovação.
 
 ---
