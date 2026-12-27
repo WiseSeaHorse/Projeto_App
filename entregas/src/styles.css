@@ -149,3 +149,16 @@ h1 {
   .app-header nav { justify-content: flex-start; }
   .search-row, .inline-category-form { grid-template-columns: 1fr; }
 }
+
+/* Layout centralizado em uma coluna e visual mais limpo */
+:root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f4f6f4; }
+.app-header > * { min-width: 0; }
+.app-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feature-layout { grid-template-columns: minmax(0, 1fr); max-width: 640px; gap: 20px; }
+.compact-form, .auth-card { padding: 20px; border: 0; border-radius: 16px; box-shadow: 0 2px 12px rgb(27 40 32 / 8%); }
+.data-row, .history-panel { border: 0; border-radius: 12px; box-shadow: 0 1px 6px rgb(27 40 32 / 8%); }
+.form input, .form select, .search-row input, .inline-category-form input { min-height: 48px; border-radius: 10px; font-size: 16px; }
+.primary-button, .secondary-button { min-height: 48px; border-radius: 10px; font-weight: 600; }
+.form-actions > button { flex: 1; }
+.empty-state { text-align: center; padding: 24px 0; }
+:focus-visible { outline: 3px solid #7fbf9a; outline-offset: 2px; }
