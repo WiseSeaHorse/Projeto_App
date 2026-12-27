@@ -1,60 +1,40 @@
-import { useEffect, useState } from 'react';
-import { checkSupabaseConnection } from './services/supabase';
-
-type ConnectionStatus = 'checking' | 'connected' | 'error';
+import { useState } from 'react';
+import SimpleLogin from './features/auth/SimpleLogin';
+import MarketsPage from './features/markets/MarketsPage';
+import ProductsPage from './features/products/ProductsPage';
+type View = 'markets' | 'products';
 
 export default function App() {
-  const [status, setStatus] = useState<ConnectionStatus>('checking');
-  const [error, setError] = useState('');
+  const [view, setView] = useState<View>('markets');
+  const [userName, setUserName] = useState(() => localStorage.getItem('entregas-user-name') ?? '');
 
-  useEffect(() => {
-    let active = true;
+  function login(name: string) {
+    localStorage.setItem('entregas-user-name', name);
+    setUserName(name);
+  }
 
-    checkSupabaseConnection()
-      .then(() => {
-        if (active) setStatus('connected');
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
-        setStatus('error');
-        setError(
-          reason instanceof Error ? reason.message : 'Erro de conexão inesperado.',
-        );
-      });
+  function logout() {
+    localStorage.removeItem('entregas-user-name');
+    setUserName('');
+  }
 
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const statusTitle = {
-    checking: 'Verificando Supabase',
-    connected: 'Supabase conectado',
-    error: 'Não foi possível conectar',
-  }[status];
-
-  const statusDetails = {
-    checking: 'Consultando o serviço de autenticação.',
-    connected: 'O serviço de autenticação respondeu.',
-    error,
-  }[status];
+  if (!userName) {
+    return <SimpleLogin onLogin={login} />;
+  }
 
   return (
-    <main className="page-shell">
-      <section className="connection-view" aria-labelledby="page-title">
-        <p className="eyebrow">ENTREGAS</p>
-        <h1 id="page-title">Conexão do sistema</h1>
-        <div className="status-panel" role="status" aria-live="polite">
-          <span className={`status-indicator status-${status}`} aria-hidden="true" />
-          <div>
-            <h2>{statusTitle}</h2>
-            <p>{statusDetails}</p>
-          </div>
-        </div>
-        <p className="note">
-          Esta verificação testa a conexão. O login será configurado na Fase 1.
-        </p>
-      </section>
-    </main>
+    <div className="app-shell">
+      <header className="app-header">
+        <strong>{userName}</strong>
+        <nav aria-label="Navegação principal">
+          <button className={view === 'markets' ? 'nav-button active' : 'nav-button'} type="button" onClick={() => setView('markets')}>Mercados</button>
+          <button className={view === 'products' ? 'nav-button active' : 'nav-button'} type="button" onClick={() => setView('products')}>Produtos</button>
+        </nav>
+        <button className="logout-button" type="button" onClick={logout}>Sair</button>
+      </header>
+      <main className="page-shell app-content">
+        {view === 'markets' ? <MarketsPage /> : <ProductsPage />}
+      </main>
+    </div>
   );
 }
