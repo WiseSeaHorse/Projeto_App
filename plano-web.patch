@@ -1,0 +1,322 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index feb0009..b7e27be 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,7 +7,7 @@ e segui-lo à risca. Se uma tarefa conflitar com ele, pare e avise o usuário.
+ 
+ Sistema interno para uma distribuidora de iogurtes e refrigerados que atende mercados
+ e pequenos comércios. Gerencia mercados, produtos, pedidos, rotas por dia da semana,
+-entregas, trocas/devoluções, rastreamento GPS do percurso e custo estimado de combustível.
++entregas, trocas/devoluções, localização dos mercados e das entregas.
+ 
+ - Uso EXCLUSIVAMENTE interno. Não existe portal, app ou acesso para os mercados.
+ - Pedidos são registrados por funcionários da empresa.
+@@ -19,9 +19,9 @@ entregas, trocas/devoluções, rastreamento GPS do percurso e custo estimado de
+ 1. **Tudo gratuito.** Não usar serviço, biblioteca ou API que exija pagamento.
+    Se algo gratuito tiver limite, documentar o limite e avisar o usuário.
+ 2. **Banco na nuvem:** Supabase (PostgreSQL), plano gratuito, região São Paulo.
+-3. **Plataforma do app:** Android. (iOS exigiria conta paga; fora de escopo.)
+-4. **Não usar PWA** para o rastreamento. GPS em segundo plano exige app nativo (Expo development build).
+-5. **Fase inicial sem painel web.** Tudo no app. O painel web (Next.js) fica para a Fase 7.
++3. **Plataforma da primeira versão:** web instalável (PWA), usada no celular pelo navegador.
++4. **Sem GPS em segundo plano** e sem cálculo de combustível ou quilometragem nesta versão.
++5. A localização é lida uma única vez, com o app aberto, após permissão do usuário. App nativo fica para depois, se necessário.
+ 6. Nunca colocar chaves/segredos no código. Usar `.env` (no `.gitignore`) e documentar em `.env.example`.
+ 7. Nunca apresentar dados fictícios como reais. Funcionalidade não implementada deve ser dita como tal.
+ 8. Nenhum botão sem função. Se não estiver pronto, não aparece ou aparece desativado com aviso.
+@@ -30,31 +30,34 @@ entregas, trocas/devoluções, rastreamento GPS do percurso e custo estimado de
+ 
+ | Camada | Tecnologia |
+ |---|---|
+-| App | React Native + Expo (development build) + TypeScript estrito |
++| App | React Native + Expo Web (PWA) + TypeScript estrito |
+ | Banco na nuvem | Supabase PostgreSQL + Auth + Storage |
+-| Banco local | SQLite (`expo-sqlite`) como cache e fila offline |
+-| GPS | `expo-location` + `expo-task-manager` (segundo plano, serviço em primeiro plano) |
++| Banco local | IndexedDB como cache e fila offline |
++| Abrir sem internet | Service worker (guarda os arquivos do app) |
++| Localização | `expo-location` (leitura única, em primeiro plano) |
++| Hospedagem | Cloudflare Pages (HTTPS, plano gratuito) |
+ | Navegação | Link do Google Maps (`https://www.google.com/maps/dir/?api=1&destination=LAT,LNG`), sem API key |
+-| Mapa no app | OpenStreetMap + Leaflet em WebView |
++| Mapa no app | OpenStreetMap + Leaflet |
+ | Endereço por coordenadas | Nominatim (máx. 1 requisição/s, enviar User-Agent identificável) |
+-| Exportação | SheetJS (Excel) e expo-print (PDF) |
++| Exportação | SheetJS (Excel) e impressão do navegador (PDF) |
+ | Testes | Jest |
+ 
+ ## 4. Arquitetura offline-first
+ 
+-- O app lê e grava SEMPRE primeiro no SQLite local.
+-- Todo evento criado no celular (entrega, troca, ponto GPS, mudança de status) recebe um **UUID gerado no celular**.
++- O app lê e grava SEMPRE primeiro no IndexedDB local.
++- Todo evento criado no celular (entrega, troca, localização, mudança de status) recebe um **UUID gerado no celular**.
+ - Cada evento entra na tabela local `sync_queue` com: id, tabela, operação, payload, criado_em, tentativas, status.
+ - Quando houver internet, enviar em lotes com `upsert` por UUID (idempotente: reenviar não duplica).
+ - Preservar a ordem dos eventos (usar timestamp do dispositivo + sequência).
+ - Dados de referência (mercados, produtos, rota do dia) são baixados da nuvem para o cache local.
++- A sincronização acontece com o app aberto. O navegador pode apagar dados locais: sincronizar assim que houver internet.
+ - A interface mostra quantos registros ainda não foram sincronizados e quando houve a última sincronização.
+-- Conflitos: o registro de execução em campo (entrega/GPS) do celular prevalece; cadastros seguem "última alteração vence" com `updated_at`.
++- Conflitos: o registro de execução em campo (entrega) do celular prevalece; cadastros seguem "última alteração vence" com `updated_at`.
+ 
+ ## 5. Regras de banco de dados
+ 
+ - Chave primária `id uuid`. Todas as tabelas: `created_at`, `updated_at`, `deleted_at` (exclusão lógica).
+-- **Nunca** `DELETE` em dado operacional (pedidos, entregas, rotas, GPS, trocas). Usar `deleted_at`.
++- **Nunca** `DELETE` em dado operacional (pedidos, entregas, rotas, trocas). Usar `deleted_at`.
+ - Dinheiro: `numeric(12,2)`. Quantidades: `numeric(12,3)` se fracionável, senão `integer`.
+ - Timestamps em `timestamptz` (UTC no banco), exibidos em horário de Brasília (America/Sao_Paulo).
+ - **RLS ativado em TODAS as tabelas**, mesmo com usuário único. Regra inicial: só usuário autenticado acessa.
+@@ -62,23 +65,22 @@ entregas, trocas/devoluções, rastreamento GPS do percurso e custo estimado de
+ - `order_items` guarda `unit_price` e `product_name` da data da venda. Preço atual do produto nunca altera pedido antigo.
+ - Trigger para atualizar `updated_at`.
+ - Histórico de alterações de preço de produto, de status de pedido e de localização de mercado.
+-- GPS é associado à **execução da rota** (`route_executions`), não ao veículo.
+ 
+ ### Entidades
+ 
+-Cadastros: users, customers, products, product_categories, vehicles
++Cadastros: users, customers, products, product_categories
+ Pedidos: orders, order_items, order_status_history
+-Logística: routes, route_stops, route_executions, route_gps_points, deliveries, delivery_items
++Logística: routes, route_stops, route_executions, deliveries, delivery_items
+ Trocas/devoluções: returns, return_items, exchange_items, occurrences
+-Combustível: fuel_prices, fuel_logs, vehicle_consumption_history
+ Controle: audit_logs, attachments, notifications, sync_queue
+ 
+ ## 6. Regras de negócio
+ 
+ ### Mercados
+ - Campos obrigatórios no cadastro: **nome e telefone**. Sem endereço manual.
+-- Localização capturada pelo GPS do celular ao abrir o pedido no mercado. Guardar latitude, longitude, data/hora, precisão e histórico.
+-- Se a nova localização ficar a mais de **150 m** (valor configurável) da localização validada, gerar alerta de conferência. **Nunca** substituir localização validada automaticamente.
++- Ao abrir um pedido de mercado **sem localização**, ler a posição e perguntar "Você está no mercado agora?". Salvar só com confirmação, com latitude, longitude, data/hora e precisão.
++- Se o mercado já tem localização, não perguntar nem alterar. Correção só manual, na página do mercado, mantendo histórico.
++- Se a permissão for negada ou a precisão for pior que **50 m**, salvar o pedido normalmente, sem a localização do mercado.
+ - Geocodificação reversa (Nominatim) quando possível, apenas para exibir endereço legível.
+ - Página do mercado: dados, mapa, histórico de pedidos/entregas/trocas, produtos habituais, frequência, últimas visitas, observações.
+ 
+@@ -96,23 +98,15 @@ Controle: audit_logs, attachments, notifications, sync_queue
+ ### Rotas
+ - Rotas habituais por dia da semana, com mercados em ordem sugerida, horário previsto e observações.
+ - Rotas **não são rígidas**: o entregador pode atender mercado fora da rota (visita adicional), sem bloqueio.
+-- Guardar separadamente rota planejada e rota executada: previstos, visitados, adicionais, não atendidos, sequência real, distância planejada e real.
++- Guardar separadamente rota planejada e rota executada: previstos, visitados, adicionais, não atendidos, sequência real.
+ - Permitir pausar e retomar a rota, registrando horário e motivo.
+ 
+-### Rastreamento GPS
+-- Coleta somente durante rota iniciada pelo usuário e enquanto estiver ativa. Mostrar indicação visível de que o GPS está ativo.
+-- Iniciar rota: registrar data/hora, rota planejada, entregador, veículo, ponto inicial.
+-- Registrar por ponto: latitude, longitude, timestamp, precisão, distância acumulada.
+-- Intervalo de captura: aproximadamente a cada 15–30 s ou 20 m de deslocamento (equilibrar bateria e volume).
+-- Continuar com tela bloqueada e em segundo plano. Não depender do histórico do Google Maps.
+-- Descartar pontos com precisão pior que **50 m** (configurável) no cálculo de distância.
+-- Distância total = soma dos segmentos entre pontos consecutivos (fórmula de Haversine).
+-- Mostrar claramente quando o GPS estiver indisponível ou impreciso.
+-- Encerrar rota: parar coleta, salvar trajeto, calcular distância/duração, listar mercados visitados, consolidar custo estimado, sincronizar pendências.
+-- **Atenção ao banco gratuito (500 MB):** gravar pontos em lote e prever rotina de arquivar/simplificar trajetos antigos.
++### Execução da rota
++- Iniciar rota: registrar data/hora, rota planejada e entregador.
++- Encerrar rota: registrar data/hora, listar mercados visitados e sincronizar pendências.
+ 
+ ### Entrega
+-- Ao abrir o mercado: registrar horário de chegada e GPS (com precisão).
++- Ao abrir o mercado: registrar horário de chegada e a localização (com precisão), se disponível.
+ - Registrar: quantidade pedida, entregue, faltante, substituição, entrega parcial, não realizada, motivo, observações.
+ - Ao concluir: data, hora, localização e resultado, vinculados ao pedido.
+ - Poucos passos, botões grandes.
+@@ -121,14 +115,7 @@ Controle: audit_logs, attachments, notifications, sync_queue
+ - Troca: produto devolvido, quantidade, motivo, produto de reposição, diferença de valor.
+ - Devolução: produto, quantidade, motivo, condição, destino da mercadoria.
+ - Ocorrências: mercado fechado, cliente ausente, pedido cancelado, produto faltante, mercadoria danificada, problema de acesso, divergência, outras.
+-- Fotos opcionais, **comprimidas no celular** antes do envio (Storage gratuito tem 1 GB).
+-
+-### Combustível e custos
+-- Veículo: identificação, modelo, placa, combustível, consumo médio (km/L), hodômetro, situação. Estrutura aceita vários veículos.
+-- Preço por litro editável, com data de referência. Registro de abastecimentos reais.
+-- Fórmulas: `litros = distancia_km / consumo_km_l` e `custo = litros * preco_litro`.
+-- Exemplo de teste: 120 km, 10 km/L, R$ 6,50/L → 12 L e R$ 78,00.
+-- **Sempre rotular como ESTIMATIVA** na interface. Permitir comparar com abastecimentos reais e hodômetro.
++- Fotos opcionais, **comprimidas no navegador** antes do envio (Storage gratuito tem 1 GB).
+ 
+ ### Inteligência de rotas (Fase 7)
+ - Sem IA paga: só SQL e estatística.
+@@ -138,22 +125,22 @@ Controle: audit_logs, attachments, notifications, sync_queue
+ 
+ ## 7. Segurança e LGPD
+ 
+-- Login por Supabase Auth; sessão em `expo-secure-store`.
++- Login por Supabase Auth; sessão mantida pelo cliente Supabase no navegador (`expo-secure-store` não funciona na web).
+ - RLS em todas as tabelas. Validação de dados também no banco (constraints).
+ - HTTPS apenas. Tratamento de erros em toda chamada de rede.
+ - Backup: plano gratuito não tem backup automático. Manter script `pg_dump` e/ou exportação pelo app, e documentar a restauração.
+-- Localização coletada apenas durante rota ativa; pedir permissão com explicação clara.
++- Localização lida apenas ao abrir pedido, registrar entrega ou corrigir mercado; pedir permissão com explicação clara.
+ - Preferir `delete lógico` e `audit_logs` para rastrear alterações.
+ 
+ ## 8. Roadmap (marcar ao concluir)
+ 
+-- [ ] **Fase 0** Ambiente: Node, VS Code, Git, Android Studio, contas, projeto Supabase, app Expo base.
+-- [ ] **Fase 1** Fundação: banco, login, RLS, cadastros de mercados, produtos e veículo.
++- [ ] **Fase 0** Ambiente: Node, VS Code, Git, contas, projeto Supabase, app Expo base.
++- [ ] **Fase 1** Fundação: banco, login, RLS, cadastros de mercados e produtos.
+ - [ ] **Fase 2** Pedidos: criar/editar, itens, status e histórico, repetir pedido.
+ - [ ] **Fase 3** Rotas: por dia da semana, mercados em ordem, link de navegação, visita adicional.
+-- [ ] **Fase 4** Offline + GPS + entrega: fila de sincronização, rastreio em segundo plano, localização do mercado, registro de entrega.
++- [ ] **Fase 4** Offline + localização + entrega: PWA instalável, fila de sincronização, localização do mercado, registro de entrega.
+ - [ ] **Fase 5** Trocas, devoluções, ocorrências e fotos.
+-- [ ] **Fase 6** Combustível e custos, relatórios com exportação Excel/PDF.
++- [ ] **Fase 6** Relatórios com exportação Excel/PDF.
+ - [ ] **Fase 7** Painel web (Next.js) e inteligência de rotas.
+ 
+ ## 9. Como os agentes devem trabalhar
+@@ -161,7 +148,7 @@ Controle: audit_logs, attachments, notifications, sync_queue
+ 1. Ler este arquivo. Trabalhar **uma fase por vez**, na ordem do roadmap.
+ 2. Antes de programar uma tarefa grande, apresentar um plano curto e esperar confirmação.
+ 3. Mudanças pequenas e verificáveis. Explicar o que foi feito em poucas linhas.
+-4. Escrever testes para: distância (Haversine), custo de combustível, preservação de preço no pedido, regras de status e deduplicação da sincronização.
++4. Escrever testes para: preservação de preço no pedido, regras de status e deduplicação da sincronização.
+ 5. Nunca rodar `git push`, apagar dados ou aplicar migração em produção sem pedir confirmação.
+ 6. Rodar a checagem de tipos e os testes antes de dizer que terminou.
+ 7. Documentar no `README.md`: instalação, variáveis de ambiente, como rodar o app, como restaurar backup.
+diff --git a/PLANO_EXECUCAO.md b/PLANO_EXECUCAO.md
+index ef9f91e..d75907f 100644
+--- a/PLANO_EXECUCAO.md
++++ b/PLANO_EXECUCAO.md
+@@ -18,13 +18,13 @@ entregas/
+ │  ├─ migrations/       (0001_base.sql, 0002_pedidos.sql, ...)
+ │  └─ backup/           (scripts de backup)
+ ├─ src/
+-│  ├─ db/               (SQLite local, migrações locais)
++│  ├─ db/               (IndexedDB local e migrações)
+ │  ├─ sync/             (fila de sincronização)
+-│  ├─ gps/              (tarefa em segundo plano, distância)
++│  ├─ location/         (leitura única da localização)
+ │  ├─ services/         (supabase, mercados, pedidos, rotas...)
+ │  ├─ screens/
+ │  ├─ components/
+-│  └─ utils/            (haversine, combustivel, datas)
++│  └─ utils/            (datas)
+ └─ __tests__/
+ ```
+ 
+@@ -33,21 +33,20 @@ entregas/
+ ## Fase 0 — Ambiente
+ 
+ Passos
+-1. Instalar Node.js (LTS), VS Code, Git e Android Studio (com Android SDK).
++1. Instalar Node.js (LTS), VS Code, Git.
+ 2. Criar contas gratuitas: GitHub, Supabase, Expo.
+ 3. Supabase: novo projeto, região **South America (São Paulo)**. Guardar a *Project URL* e a chave *anon*.
+ 4. Criar o app:
+    ```bash
+    npx create-expo-app@latest entregas --template blank-typescript
+    cd entregas
+-   npx expo install expo-sqlite expo-location expo-task-manager expo-secure-store expo-crypto
++   npx expo install expo-location expo-crypto
+    npm install @supabase/supabase-js
+    npm install -D jest ts-jest @types/jest
+    ```
+ 5. Criar `.env` e `.env.example` com `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Colocar `.env` no `.gitignore`.
+ 6. `git init`, primeiro commit, repositório privado no GitHub.
+-7. Celular Android: ativar opções de desenvolvedor e depuração USB.
+-8. Testar o app base no celular (Expo Go só serve para esta verificação inicial).
++7. Testar no navegador do celular (o endereço publicado precisa ser HTTPS para pedir localização).
+ 
+ Pronto quando: o app abre no celular e a conexão com o Supabase responde (consulta simples sem erro).
+ 
+@@ -57,9 +56,9 @@ Passos
+ 1. `db`: migração `0001_base.sql` com customers, products, product_categories, vehicles e histórico de preço. RLS ativo em tudo.
+ 2. Aplicar no SQL Editor do Supabase e conferir as tabelas.
+ 3. Criar o usuário no Supabase Auth (Authentication > Users).
+-4. `mobile`: tela de login, sessão em `expo-secure-store`, logout.
+-5. SQLite local com as mesmas tabelas de cadastro (cache).
+-6. Telas: lista e cadastro de mercados (nome + telefone), produtos (com histórico de preço), veículo.
++4. `mobile`: tela de login, sessão no navegador, logout.
++5. IndexedDB local com as mesmas tabelas de cadastro (cache).
++6. Telas: lista e cadastro de mercados (nome + telefone), produtos (com histórico de preço).
+ 7. Script de backup `supabase/backup/backup.md` ou `.sh` com `pg_dump` e instruções de restauração.
+ 
+ Pronto quando
+@@ -95,38 +94,25 @@ Passos
+ 
+ Pronto quando: a rota de segunda tem seus mercados em ordem, o botão abre o Google Maps e um mercado extra pode ser incluído.
+ 
+-## Fase 4 — Offline, GPS e entrega (agentes: gps-sync, mobile, reviewer)
++## Fase 4 — PWA, offline, localização e entrega (agentes: gps-sync, mobile, reviewer)
+ 
+-Esta é a fase mais difícil. Divida em três entregas.
++4A — App instalável e sincronização
++1. Manifest, ícones e service worker; publicar na Cloudflare Pages.
++2. Fila `sync_queue` no IndexedDB; todo evento com UUID gerado no celular.
++3. Envio em lotes com upsert por UUID; novas tentativas; ordem preservada.
++4. Indicador de pendentes e última sincronização na tela.
+ 
+-4A — Sincronização
+-1. Tabela local `sync_queue`; todo evento com UUID gerado no celular.
+-2. Envio em lotes com upsert por UUID; tentativas com recuo; ordem preservada.
+-3. Indicador de pendentes e última sincronização na tela.
+-4. Teste: criar registros em modo avião, religar a internet, conferir que não há duplicados.
+-
+-4B — GPS
+-1. Tarefa em segundo plano com `expo-task-manager` + `expo-location`, serviço em primeiro plano com notificação.
+-2. Gerar o development build:
+-   ```bash
+-   npx expo prebuild
+-   npx expo run:android
+-   ```
+-3. Permissões de localização (primeiro plano e "o tempo todo") com explicação ao usuário.
+-4. Botões iniciar, pausar, retomar e encerrar rota; gravar pontos em `route_gps_points` ligados à `route_execution`.
+-5. Distância por Haversine descartando precisão pior que 50 m; testes unitários.
+-6. Orientar desativar a otimização de bateria do app (Xiaomi, Samsung).
+-
+-4C — Mercado e entrega
+-1. Ao abrir o pedido no mercado: registrar chegada e GPS; salvar localização do mercado (com precisão e histórico).
+-2. Alerta se a nova localização ficar a mais de 150 m da validada; nunca substituir sozinho.
++4B — Localização e entrega
++1. Ao abrir pedido de mercado sem localização: perguntar se está no local e salvar só com confirmação.
++2. Botão "corrigir localização" na página do mercado, com histórico.
+ 3. Tela de entrega: pedido x entregue x faltante, parcial, não realizada, motivo.
+-4. Concluir entrega: data, hora e localização; atualizar status do pedido.
++4. Concluir entrega: data, hora e localização (se disponível); atualizar status do pedido.
+ 
+ Pronto quando
+-- Uma rota real de teste (de carro ou a pé, com a tela bloqueada, em modo avião por um trecho) gera trajeto contínuo e distância coerente.
+-- Nenhum registro duplicado após sincronizar.
+-- Mercado visitado ganhou localização e aparece no mapa.
++- O app é adicionado à tela inicial do celular e abre em modo avião.
++- Registros criados offline sincronizam sem duplicar.
++- Mercado visitado ganhou localização e aparece no mapa (o mapa precisa de internet).
++- Negar a permissão de localização não impede o pedido nem a entrega.
+ 
+ ## Fase 5 — Trocas, devoluções e ocorrências (agentes: db, mobile)
+ 
+@@ -138,22 +124,19 @@ Passos
+ 
+ Pronto quando: registrar troca com foto offline, sincronizar e ver no histórico do mercado.
+ 
+-## Fase 6 — Combustível, custos e relatórios (agentes: relatorios, db, mobile)
++## Fase 6 — Relatórios (agentes: relatorios, db, mobile)
+ 
+ Passos
+-1. `db`: fuel_prices, fuel_logs, vehicle_consumption_history.
+-2. Cadastro de preço do litro e de abastecimentos reais.
+-3. Cálculo estimado por rota (`utils/combustivel.ts`) com teste: 120 km, 10 km/L, R$ 6,50 → 12 L, R$ 78,00.
+-4. Relatórios com filtros; exportação Excel e PDF.
+-5. Comparar estimativa com abastecimento e hodômetro.
++1. Relatórios de pedidos, entregas, trocas e devoluções, com filtros.
++2. Exportação Excel (SheetJS) e PDF (impressão do navegador).
+ 
+-Pronto quando: cada rota encerrada mostra distância, litros e custo **marcados como estimativa**, e os relatórios exportam sem erro.
++Pronto quando: os relatórios filtram e exportam sem erro.
+ 
+ ## Fase 7 — Painel web e inteligência de rotas (adiada)
+ 
+ Só começar depois das fases 1 a 6 estáveis e com dados reais acumulados.
+ 1. Painel Next.js na Cloudflare Pages lendo o mesmo Supabase (login + RLS).
+-2. Dashboard, mapa com percursos e relatórios.
++2. Dashboard, mapa de mercados e relatórios.
+ 3. Inteligência de rotas por SQL/estatística, com motivo objetivo em cada classificação e sugestões que dependem de aprovação.
+ 
+ ---
